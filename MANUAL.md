@@ -31,7 +31,7 @@ Las sesiones mapeadas: id corto, título, punto verde si está activa en este pr
 Apunta la raíz del chat a una sesión: lo que escribas sin hilo va a esa sesión. `/detach` desacopla la raíz.
 
 ### `/models`
-Las rutas de modelo registradas como **botones**: un toque fija la ruta para el próximo request de esa sesión (después vuelve a mandar el header registrado — un toque cambia, no pelea con el log).
+**Todos** los modelos registrados, **organizados por proveedor**: primero la lista de proveedores (con su cantidad, paginada), un toque entra a sus modelos (paginados, flechas ◀/▶, ⬅️ volver); un toque en un modelo fija la ruta para el próximo request de esa sesión (después vuelve a mandar el header registrado — un toque cambia, no pelea con el log). Nada se recorta en silencio: el catálogo completo se recorre por páginas.
 
 ### `/usagestats`
 Tokens de la sesión: el último turno y el acumulado, más la ocupación de contexto (`usados / ventana`) cuando el token-meter está compuesto.

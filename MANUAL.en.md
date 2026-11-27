@@ -33,7 +33,7 @@ The mapped sessions: short id, title, a green dot when live in this process, �
 Points the chat root at a session: what you write without a thread goes to that session. `/detach` unpoints the root.
 
 ### `/models`
-The registered model routes as **buttons**: one tap pins the route for that session's next request (afterwards the logged header rules again — one tap switches, it does not fight the log).
+**Every** registered model, **organized by provider**: first the provider list (with its count, paged), one tap drills into its models (paged, ◀/▶ arrows, ⬅️ back); one tap on a model pins the route for that session's next request (afterwards the logged header rules again — one tap switches, it does not fight the log). Nothing is silently dropped: the full catalogue walks in pages.
 
 ### `/usagestats`
 The session's tokens: last turn and accumulated, plus context occupancy (`used / window`) when the token-meter is composed.

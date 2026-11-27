@@ -518,10 +518,10 @@ export async function handleCommand(
           await deps.sendModelPicker(targetSession, current, routes)
           return undefined
         }
-        const lines = [t('models_header'), ...routes.map((route) =>
-          t('models_route', { provider: escapeHtml(route.provider), model: escapeHtml(route.model) }))]
-        if (current !== undefined) lines.push(current)
-        return lines.join('')
+        // At the chat root, the same paginated picker; picks then need a
+        // session (thread or /use) and say so.
+        await deps.sendModelPicker(undefined, current, routes)
+        return undefined
       } catch (error) {
         return t('models_fail', { detail: escapeHtml(safe(error)) })
       }

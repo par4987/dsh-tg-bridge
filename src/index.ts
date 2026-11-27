@@ -42,6 +42,7 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import { Telegram, DryRunTelegram, type Update } from './telegram.ts'
 import { MessageCards, chunkButtons } from './cards.ts'
+import { providerModels, providersOf, renderModelPicker, type ModelPickerState } from './models.ts'
 import { Config, requireChatId, resolveToken } from './config.ts'
 import { BridgeState } from './state.ts'
 import { TurnRenderer } from './stream.ts'
@@ -948,12 +949,13 @@ export function apply(ctx: Context, config: Config): void {
   // ── commands ────────────────────────────────────────────────────────────────
 
   /** Route lists bound to each `/models` card, addressed by callback index. */
-  const modelCards = new MessageCards<Array<{ provider: string, model: string }>>(10)
+  const modelCards = new MessageCards<ModelPickerState>(10)
 
   /**
-   * The `/models` picker: current route plus one button per route. With
-   * `purpose: 'default'` the same card pins the profile's default route for
-   * new sessions (`/config model`) instead of this session's next request.
+   * The `/models` picker: every provider, then every model inside it,
+   * paginated — nothing silently dropped. With `purpose: 'default'` the
+   * same card pins the profile's default route for new sessions
+   * (`/config model`) instead of this session's next request.
    */
   async function sendModelPicker(
     sessionId: string | undefined,
@@ -961,38 +963,101 @@ export function apply(ctx: Context, config: Config): void {
     routes: Array<{ provider: string, model: string }>,
     purpose: 'session' | 'default' = 'session',
   ): Promise<void> {
-    const lines = [purpose === 'default' ? t('config_model_header') : t('models_header')]
-    if (current !== undefined) lines.push(current)
-    lines.push(purpose === 'default' ? t('config_model_pick') : t('models_pick'))
-    const prefix = purpose === 'default' ? 'd:' : 'm:'
-    const rows = routes.slice(0, 30).map((route, index) => [{
-      text: `${route.provider}/${route.model}`.slice(0, 60),
-      callback_data: `${prefix}${index}`,
-    }])
+    const picker: ModelPickerState = {
+      purpose,
+      routes,
+      providers: providersOf(routes),
+      page: 0,
+      ...(current === undefined ? {} : { current }),
+    }
+    const rendered = renderModelPicker(picker)
     const thread = sessionId !== undefined ? state.threadOf(sessionId) : undefined
-    const messageId = await telegram.sendMessage(chatId, lines.join(''), {
+    const messageId = await telegram.sendMessage(chatId, rendered.text, {
       parseMode: 'HTML',
       ...(thread === undefined ? {} : { messageThreadId: thread }),
-      replyMarkup: { inline_keyboard: rows },
+      replyMarkup: { inline_keyboard: rendered.keyboard },
     })
-    if (messageId !== null) modelCards.set(messageId, routes)
+    if (messageId !== null) modelCards.set(messageId, picker)
   }
 
   /**
-   * One tap on the picker: `m:` pins that route for the session's next
-   * request; `d:` saves it as the profile's default for new sessions.
+   * One tap on the picker. Navigation re-renders the same message:
+   * `mprov:` drills into a provider, `mpage:`/`mppage:` turn pages,
+   * `mback` returns to providers, `mnoop` swallows the page label.
+   * `m:` pins the route for the session's next request; `d:` saves it as
+   * the profile's default for new sessions.
    */
   async function handleModelCallback(payload: string, messageId: number | undefined, cqId: string, sessionId: string): Promise<boolean> {
     const purpose = payload.startsWith('m:') ? 'session' : payload.startsWith('d:') ? 'default' : undefined
-    if (purpose === undefined) return false
-    const routes = modelCards.get(messageId)
-    const index = Number(payload.slice(2))
-    if (routes === undefined || !Number.isInteger(index) || index < 0 || index >= routes.length) {
+    const isModelTap = purpose !== undefined
+    const isNav = payload.startsWith('mprov:') || payload.startsWith('mpage:') || payload.startsWith('mppage:') || payload === 'mback' || payload === 'mnoop'
+    if (!isModelTap && !isNav) return false
+    const picker = modelCards.get(messageId)
+    if (picker === undefined) {
       await telegram.answerCallbackQuery(cqId, t('form_inactive')).catch(() => undefined)
       return true
     }
-    const route = routes[index]
-    if (route === undefined) return true
+    const ack = (text?: string, alert = false): Promise<void> => telegram.answerCallbackQuery(cqId, text, alert).catch(() => undefined)
+
+    // ── navigation: re-render the same card ──
+    if (payload === 'mnoop') {
+      await ack()
+      return true
+    }
+    /** Edit the card with a new view; state re-saved. */
+    const redraw = async (next: ModelPickerState): Promise<void> => {
+      if (messageId === undefined) return
+      const rendered = renderModelPicker(next)
+      await telegram.editMessageText(chatId, messageId, rendered.text, {
+        parseMode: 'HTML',
+        replyMarkup: { inline_keyboard: rendered.keyboard },
+      }).catch(() => undefined)
+      modelCards.set(messageId, next)
+    }
+    if (payload === 'mback') {
+      await ack()
+      // Back to providers: drop the provider selection.
+      const { provider: _dropped, ...rest } = picker
+      await redraw({ ...rest, page: 0 })
+      return true
+    }
+    if (payload.startsWith('mprov:')) {
+      const index = Number(payload.slice('mprov:'.length))
+      const entry = Number.isInteger(index) ? picker.providers[index] : undefined
+      if (entry === undefined) {
+        await ack(t('form_inactive'))
+        return true
+      }
+      await ack()
+      await redraw({ ...picker, provider: entry.provider, page: 0 })
+      return true
+    }
+    if (payload.startsWith('mpage:') || payload.startsWith('mppage:')) {
+      const sep = payload.indexOf(':')
+      const page = Number(payload.slice(sep + 1))
+      if (!Number.isInteger(page) || page < 0) {
+        await ack(t('form_inactive'))
+        return true
+      }
+      await ack()
+      await redraw({ ...picker, page })
+      return true
+    }
+
+    // ── model tap ──
+    const prefixLen = 2
+    const index = Number(payload.slice(prefixLen))
+    if (!Number.isInteger(index) || index < 0) {
+      await ack(t('form_inactive'))
+      return true
+    }
+    // The list the tap addresses: the shown provider's models, or everything.
+    const list = picker.provider !== undefined ? providerModels(picker.routes, picker.provider) : picker.routes
+    const route = list[index]
+    if (route === undefined) {
+      await ack(t('form_inactive'))
+      return true
+    }
     if (purpose === 'default') {
       modelCards.drop(messageId)
       try {
@@ -1002,20 +1067,23 @@ export function apply(ctx: Context, config: Config): void {
           model: route.model,
           ...(current.reasoningEffort !== undefined ? { reasoningEffort: current.reasoningEffort } : {}),
         })
-        await telegram.answerCallbackQuery(cqId).catch(() => undefined)
+        await ack()
         await telegram.sendMessage(chatId, t('config_model_set', {
           provider: escapeHtml(route.provider),
           model: escapeHtml(route.model),
         }), { parseMode: 'HTML' }).catch((error) => log('warn', 'default model receipt', error))
       } catch (error) {
-        await telegram.answerCallbackQuery(cqId, t('config_model_fail', { detail: safe(error).slice(0, 160) }), true)
-          .catch(() => undefined)
+        await ack(t('config_model_fail', { detail: safe(error).slice(0, 160) }), true)
       }
       return true
     }
     modelCards.drop(messageId)
+    if (sessionId.length === 0) {
+      await ack(t('msg_no_target'))
+      return true
+    }
     pendingRoutes.set(sessionId, route)
-    await telegram.answerCallbackQuery(cqId).catch(() => undefined)
+    await ack()
     const thread = state.threadOf(sessionId)
     await telegram.sendMessage(chatId, t('models_switched', {
       provider: escapeHtml(route.provider),
