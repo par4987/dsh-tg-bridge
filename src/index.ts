@@ -676,17 +676,50 @@ export function apply(ctx: Context, config: Config): void {
 
   // ── prompts ────────────────────────────────────────────────────────────────
 
-  /** A model route pinned for one session's next request (`/models` picker). */
+  /** The `agent.model` member of newer harnesses: pin a route before step preparation. */
+  interface AgentModelLike {
+    current?(): { provider: string, model: string, reasoningEffort?: string } | undefined
+    select(selection: { provider: string, model: string, reasoningEffort?: string }): void
+  }
+
+  /**
+   * One-shot request patch for older harnesses without `agent.model`
+   * (`/models` picker): the next request of the session leaves with the
+   * picked route instead of its logged one.
+   */
   const pendingRoutes = new Map<string, { provider: string, model: string }>()
 
   /**
-   * The model switch behind `/models`: the next request of the chosen session
-   * leaves with the picked route instead of its logged one. From the request
-   * after that, the newly logged header wins again — one tap changes the
-   * route, it does not fight the log.
+   * Pin a session's route. Current harnesses take it through
+   * `agent.model.select()` — called BEFORE step preparation, because
+   * `agent/request` may no longer rewrite `provider`/`model`/
+   * `reasoningEffort` afterwards. Absent effort clears any inherited one,
+   * unless it is the same route already pinned with an effort. Older
+   * harnesses fall back to a one-shot `agent/request` patch.
    */
+  function applyModelPin(sessionId: string, route: { provider: string, model: string }): void {
+    const id = brandString<SessionId>(sessionId)
+    const agent = ctx.agents.get(id) ?? owned.get(sessionId)?.agent
+    const model = (agent as unknown as { model?: AgentModelLike } | undefined)?.model
+    if (model !== undefined && typeof model.select === 'function') {
+      const selection: { provider: string, model: string, reasoningEffort?: string } = { ...route }
+      const previous = model.current?.()
+      if (previous !== undefined
+        && previous.provider === route.provider
+        && previous.model === route.model
+        && previous.reasoningEffort !== undefined) {
+        selection.reasoningEffort = previous.reasoningEffort
+      }
+      model.select(selection)
+      return
+    }
+    pendingRoutes.set(sessionId, route)
+  }
+
   ctx.on('agent/request', async (payload, next) => {
     const base: LlmCallConfig = await next()
+    // Never rewrite provider/model on a harness that fixes them before the
+    // waterfall; only the older-runtime fallback patches the request.
     const pending = pendingRoutes.get(payload.agent.id)
     if (pending === undefined) return base
     pendingRoutes.delete(payload.agent.id)
@@ -1082,7 +1115,7 @@ export function apply(ctx: Context, config: Config): void {
       await ack(t('msg_no_target'))
       return true
     }
-    pendingRoutes.set(sessionId, route)
+    applyModelPin(sessionId, route)
     await ack()
     const thread = state.threadOf(sessionId)
     await telegram.sendMessage(chatId, t('models_switched', {
