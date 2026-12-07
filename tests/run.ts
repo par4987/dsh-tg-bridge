@@ -26,6 +26,8 @@ import { ciChecks } from './ci.check.ts'
 import { unarchiveChecks } from './unarchive.check.ts'
 import { modelsChecks } from './models.check.ts'
 import { diffChecks } from './diff.check.ts'
+import { ciwatchChecks } from './ciwatch.check.ts'
+import { goalsChecks } from './goals.check.ts'
 import type { Check } from './harness.ts'
 
 const checks: Check[] = [
@@ -54,6 +56,8 @@ const checks: Check[] = [
   ...unarchiveChecks,
   ...modelsChecks,
   ...diffChecks,
+  ...ciwatchChecks,
+  ...goalsChecks,
 ]
 
 let failed = 0

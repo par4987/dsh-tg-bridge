@@ -92,6 +92,12 @@ Sin argumentos, el resumen que importa en el teléfono: modelo default de las se
 ### `/fork [id]`
 Forkea la sesión en su último turno completado — el mismo corte que hace la Web: la hija hereda los eventos balanceados hasta ese `turn/end` (`seed` + `inheritedEventCount`), registra el linaje (`isSeeded`, `parentSession`, mismo cwd) y su hilo nace con el primer mensaje. Sin argumento, forkea la sesión del hilo; con id o prefijo, esa. Una sesión sin turnos completados se rechaza con honestidad.
 
+### `/goal [texto|done|pause|resume|clear|edit <texto>]`
+El objetivo durable de la sesión (`ctx.goal` del harness): sin argumento lo muestra (fase, rondas, motivo si está bloqueado); con texto lo **crea**; `done` lo completa, `pause`/`resume` lo pausan o reanudan, `clear` lo borra y `edit <texto>` cambia su objetivo. Un objetivo activo hace que el harness continúe solo en rondas hasta completarlo o agotar su tope. Si el perfil no compone el subsistema, lo dice.
+
+### `/todo`
+La lista de tareas del agente (el último snapshot `todo/write` de la sesión): ✅ hechas, ⏳ en curso, ⬜ pendientes, con el conteo. Es la misma lista que el agente escribe con su tool de tareas — acá se lee desde el teléfono.
+
 ### `/note <texto>`
 Nota silenciosa al transcript (`agent.inject()`): el agente la ve en su próximo turno, sin despertarse ahora.
 
@@ -207,6 +213,9 @@ Los últimos 10 eventos del log durable de la sesión (vía `sessionQuery.readSe
 
 ### `/ci [n|workflow]`
 Las últimas runs de GitHub Actions del repo configurado (`ci.repo`, default: el de este plugin), una línea por run: estado (🟢/🔴/🟡…), workflow, commit y edad, con el sha corto como link a la run. `/ci 12` trae 12; `/ci deploy` filtra por workflow. Anónimo para repos públicos (60/hora por IP); un `GITHUB_TOKEN` en el entorno levanta el límite y alcanza repos privados — el token nunca entra a la configuración.
+
+### `/ciwatch [minutos|off]`
+Suscripción de CI para este hilo: cada N minutos (1–120, default 5 al suscribirte) el proceso dueño del poll consulta las runs del repo y te avisa acá las **nuevas completadas** — el cursor se guarda en `state.json`, así un reinicio no repite avisos y solo lo posterior a la suscripción cuenta. `/ciwatch` sin argumento muestra la suscripción, `off` la borra.
 
 ### `/status`
 Auto-reporte del bot: modo, perfil, si lidera el poll, sesiones mapeadas y corriendo, raíz del chat. En modo `parallel` agrega el estado del cliente remoto: conectado/esperando el gateway/reconectando, y sus contadores (tarjetas renderizadas, resueltos, delegados, cancelados) — el diagnóstico de un permiso que no llegó al teléfono, en un solo comando.

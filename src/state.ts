@@ -45,6 +45,16 @@ interface StoredState {
   watch?: WatchSelection
   /** Upload destinations set by `/subir`: sessionId -> folder. */
   upload?: Record<string, string>
+  /** `/ciwatch` subscriptions: sessionId -> cursor. */
+  ciWatches?: Record<string, CiWatch>
+}
+
+/** One `/ciwatch` subscription: how often, and from when to report. */
+export interface CiWatch {
+  /** Minutes between checks. */
+  minutes: number
+  /** Epoch milliseconds of the last check; only newer runs are reported. */
+  since: number
 }
 
 /**
@@ -112,6 +122,10 @@ export class BridgeState {
         : { mode: 'all' }
       this.uploads = new Map(Object.entries(parsed.upload ?? {})
         .filter(([, dir]) => typeof dir === 'string'))
+      this.ciWatches = new Map(Object.entries(parsed.ciWatches ?? {})
+        .filter(([, watch]) => watch !== null && typeof watch === 'object'
+          && typeof (watch as CiWatch).minutes === 'number'
+          && typeof (watch as CiWatch).since === 'number'))
     } catch {
       /* first run or a corrupt file — start empty */
     }
@@ -123,6 +137,7 @@ export class BridgeState {
   private drafts = new Map<string, WizardDraft>()
   private watch: WatchSelection = { mode: 'all' }
   private uploads = new Map<string, string>()
+  private ciWatches = new Map<string, CiWatch>()
 
   private persist(): void {
     try {
@@ -138,6 +153,7 @@ export class BridgeState {
         ...(this.locale === undefined ? {} : { locale: this.locale }),
         ...(this.watch.mode === 'all' ? {} : { watch: this.watch }),
         ...(this.uploads.size === 0 ? {} : { upload: Object.fromEntries(this.uploads) }),
+        ...(this.ciWatches.size === 0 ? {} : { ciWatches: Object.fromEntries(this.ciWatches) }),
       }
       writeFileSync(this.file, JSON.stringify(payload, null, 2), 'utf-8')
     } catch (error) {
@@ -396,6 +412,29 @@ export class BridgeState {
       this.uploads.set(sessionId, dir)
     }
     this.persist()
+  }
+
+  /** One session's `/ciwatch` subscription, when it has one. */
+  ciWatchOf(sessionId: string): CiWatch | undefined {
+    this.load()
+    return this.ciWatches.get(sessionId)
+  }
+
+  /** Set (or, with undefined, clear) a session's `/ciwatch` subscription. */
+  setCiWatch(sessionId: string, watch: CiWatch | undefined): void {
+    this.load()
+    if (watch === undefined) {
+      if (!this.ciWatches.delete(sessionId)) return
+    } else {
+      this.ciWatches.set(sessionId, watch)
+    }
+    this.persist()
+  }
+
+  /** Every `/ciwatch` subscription, for the poll tick. */
+  ciWatchEntries(): Array<[string, CiWatch]> {
+    this.load()
+    return [...this.ciWatches.entries()]
   }
 
   /** Flush the state file now; returns whether one exists. */

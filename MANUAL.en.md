@@ -94,6 +94,12 @@ Without arguments, the summary that matters on the phone: the default model for 
 ### `/fork [id]`
 Forks the session at its last completed turn — the same cut the Web makes: the child inherits the balanced events up to that `turn/end` (`seed` + `inheritedEventCount`), records the lineage (`isSeeded`, `parentSession`, same cwd), and its thread is born with the first message. Without an argument it forks the thread's session; with an id or prefix, that one. A session with no completed turn is refused honestly.
 
+### `/goal [text|done|pause|resume|clear|edit <text>]`
+The session's durable goal (`ctx.goal` of the harness): no argument shows it (phase, rounds, reason when blocked); with text it is **created**; `done` completes it, `pause`/`resume` pause or resume it, `clear` removes it and `edit <text>` changes its objective. An active goal makes the harness continue in rounds by itself until it completes or hits its cap. When the profile composes no goal subsystem it says so.
+
+### `/todo`
+The agent's todo list (the session's latest `todo/write` snapshot): ✅ done, ⏳ in progress, ⬜ pending, with the count. It is the same list the agent writes with its todo tool — here it is read from the phone.
+
 ### `/note <text>`
 A silent note into the transcript (`agent.inject()`): the agent sees it on its next turn, without waking now.
 
@@ -206,6 +212,9 @@ The last 10 events of the session's durable log (through `sessionQuery.readSessi
 
 ### `/ci [n|workflow]`
 The latest GitHub Actions runs of the configured repo (`ci.repo`, default: this plugin's own), one line per run: state (green/red/yellow), workflow, commit and age, with the short sha linking to the run. `/ci 12` fetches 12; `/ci deploy` filters by workflow. Anonymous for public repos (60/hour per IP); a `GITHUB_TOKEN` in the environment lifts the limit and reaches private repos — the token never enters configuration.
+
+### `/ciwatch [minutes|off]`
+A CI subscription for this thread: every N minutes (1–120, default 5 when subscribing) the poll-owning process checks the repo's runs and reports the **new completed** ones here — the cursor lives in `state.json`, so a restart repeats nothing and only what is newer than the subscription counts. `/ciwatch` alone shows it, `off` clears it.
 ### `/status`
 The bot's self-report: mode, profile, poll leadership, mapped and running sessions, chat root. In `parallel` mode it adds the remote client's state — connected/waiting for the gateway/reconnecting — and its counters (cards rendered, answered, delegated, cancelled): the diagnostic for a permission that never reached the phone, in one command.
 

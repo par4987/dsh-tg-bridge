@@ -36,6 +36,8 @@ import type { RecentEntry, RecentStore } from './recent.ts'
 import { renderDashboard, type DashboardFacts, type DashboardStore } from './dashboard.ts'
 import { renderQueue, type InboxLike, type QueueItem } from './queue.ts'
 import { fetchRuns, formatRuns, DEFAULT_REPO } from './ci.ts'
+import { parseCiWatchArg } from './ciwatch.ts'
+import { formatGoal, formatTodoList, type GoalServiceLike, type TodoItemLike } from './goals.ts'
 import { UNARCHIVE_PAGE, renderUnarchive, type ArchivedRow } from './unarchive.ts'
 import { hunkPatch, splitDiff, type DiffHunk } from './diff.ts'
 import { manualToHtml, parseManualSections, readManual } from './manual.ts'
@@ -1050,6 +1052,88 @@ export async function handleCommand(
       } catch (error) {
         return t('ci_fail', { detail: escapeHtml(safe(error).slice(0, 160)) })
       }
+    }
+
+    case 'ciwatch': {
+      const id = targetSession
+      if (id === undefined) return t('msg_no_target')
+      const parsed = parseCiWatchArg(args)
+      const repo = deps.config.ci?.repo ?? DEFAULT_REPO
+      if (parsed.kind === 'bad') return t('ciwatch_bad')
+      if (parsed.kind === 'off') {
+        state.setCiWatch(id, undefined)
+        return t('ciwatch_off')
+      }
+      if (parsed.kind === 'show') {
+        const watch = state.ciWatchOf(id)
+        return watch === undefined
+          ? t('ciwatch_none', { repo: escapeHtml(repo) })
+          : t('ciwatch_show', { repo: escapeHtml(repo), n: watch.minutes })
+      }
+      // The cursor starts now: only runs published after the subscription.
+      state.setCiWatch(id, { minutes: parsed.minutes, since: Date.now() })
+      return t('ciwatch_on', { repo: escapeHtml(repo), n: parsed.minutes })
+    }
+
+    case 'goal': {
+      const id = targetSession
+      if (id === undefined) return t('msg_no_target')
+      const goal = ctx.get('goal') as GoalServiceLike | undefined
+      if (goal === undefined) return t('goal_unavailable')
+      const resolved = await deps.resolveAgent(id)
+      if (resolved.agent === undefined) return resolved.refusal ?? t('resume_none')
+      const arg = args.trim()
+      try {
+        const current = goal.get(resolved.agent)
+        if (arg.length === 0) return formatGoal(current)
+        const space = arg.indexOf(' ')
+        const verb = (space === -1 ? arg : arg.slice(0, space)).toLowerCase()
+        const rest = space === -1 ? '' : arg.slice(space + 1).trim()
+        if (verb === 'done' || verb === 'complete') {
+          if (current === undefined) return t('goal_none')
+          goal.complete(resolved.agent, current)
+          return t('goal_done_msg')
+        }
+        if (verb === 'pause' || verb === 'resume' || verb === 'clear') {
+          if (current === undefined) return t('goal_none')
+          if (verb === 'pause') {
+            goal.pause(resolved.agent, current)
+            return t('goal_paused')
+          }
+          if (verb === 'resume') {
+            goal.resume(resolved.agent, current)
+            return t('goal_resumed')
+          }
+          goal.clear(resolved.agent, current)
+          return t('goal_cleared')
+        }
+        if (verb === 'edit') {
+          if (current === undefined) return t('goal_none')
+          if (rest.length === 0) return t('goal_usage')
+          goal.edit(resolved.agent, current, { objective: rest })
+          return t('goal_edited')
+        }
+        if (current !== undefined) return t('goal_exists')
+        const created = goal.create(resolved.agent, { objective: arg })
+        return t('goal_created', { objective: escapeHtml(created.objective.slice(0, 200)) })
+      } catch (error) {
+        return t('goal_fail', { detail: escapeHtml(safe(error).slice(0, 200)) })
+      }
+    }
+
+    case 'todo': {
+      const id = targetSession
+      if (id === undefined) return t('msg_no_target')
+      const resolved = await deps.resolveAgent(id)
+      if (resolved.agent === undefined) return resolved.refusal ?? t('resume_none')
+      let latest: TodoItemLike[] | undefined
+      for (const event of resolved.agent.session.snapshotEvents()) {
+        // `todo/write` is merge-extensible, declared by the todo tool: read it
+        // structurally so the bridge needs no runtime dependency on it.
+        const record = event as { type: string, data?: { todos?: TodoItemLike[] } }
+        if (record.type === 'todo/write' && Array.isArray(record.data?.todos)) latest = record.data.todos
+      }
+      return formatTodoList(latest ?? [])
     }
 
     case 'kill': {

@@ -61,6 +61,8 @@ import { MacroStore } from './macros.ts'
 import { RecentStore } from './recent.ts'
 import { DashboardStore, renderDashboard, type DashboardFacts } from './dashboard.ts'
 import { describeReplyTarget, extractFilePaths, isForumEcho, selectImages, withReplyContext, type ReplyLabels, type ReplyTarget } from './media-out.ts'
+import { DEFAULT_REPO, fetchRuns, formatRuns } from './ci.ts'
+import { dueWatches, newRunsSince } from './ciwatch.ts'
 import { chunkHtml, escapeHtml } from './render.ts'
 import { locale, setLocale, t } from './locale.ts'
 import { safe, type LogFn } from './log.ts'
@@ -1570,6 +1572,9 @@ export function apply(ctx: Context, config: Config): void {
       { command: 'dashboard', description: 'Pin a live panel' },
       { command: 'log', description: 'Session log tail' },
       { command: 'ci', description: 'Latest CI runs' },
+      { command: 'ciwatch', description: 'CI run notices' },
+      { command: 'goal', description: 'Session goal' },
+      { command: 'todo', description: 'Agent todo list' },
       { command: 'clearqueue', description: 'Empty the inbox' },
       { command: 'commands', description: 'Harness commands' },
       { command: 'config', description: 'Config facts; default model' },
@@ -1643,6 +1648,37 @@ export function apply(ctx: Context, config: Config): void {
 
   ctx.setInterval(tick, LOCK_INTERVAL_MS)
   tick()
+
+  /**
+   * One `/ciwatch` round: only the poll owner asks GitHub (one process, one
+   * answer), and each due subscription advances its cursor before the fetch,
+   * so a slow or failed call never replays the same window.
+   */
+  let ciChecking = false
+  async function ciTick(): Promise<void> {
+    if (!leading || ciChecking) return
+    const due = dueWatches(state.ciWatchEntries(), Date.now())
+    if (due.length === 0) return
+    ciChecking = true
+    try {
+      for (const [sessionId, watch] of due) {
+        state.setCiWatch(sessionId, { minutes: watch.minutes, since: Date.now() })
+        const repo = config.ci?.repo ?? DEFAULT_REPO
+        try {
+          const runs = newRunsSince(await fetchRuns(repo, 10, process.env.GITHUB_TOKEN), watch.since)
+          if (runs.length === 0) continue
+          const shown = runs.slice(-5)
+          await send(sessionId, `${t('ciwatch_header', { n: shown.length })}\n${formatRuns(shown, repo)}`)
+        } catch (error) {
+          log('warn', 'ci watch', error)
+        }
+      }
+    } finally {
+      ciChecking = false
+    }
+  }
+
+  ctx.setInterval(() => { void ciTick() }, 60_000)
 
   log('info', `mounted (mode: ${config.mode}, mirror: ${config.mirror}, locale: ${locale()})`)
 
