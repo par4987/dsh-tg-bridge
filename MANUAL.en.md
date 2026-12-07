@@ -33,8 +33,10 @@ The mapped sessions: short id, title, a green dot when live in this process, �
 Points the chat root at a session: what you write without a thread goes to that session. `/detach` unpoints the root.
 
 ### `/models`
-**Every** registered model, **organized by provider**: first the provider list (with its count, paged), one tap drills into its models (paged, ◀/▶ arrows, ⬅️ back); one tap on a model pins the route for that session's next request (afterwards the logged header rules again — one tap switches, it does not fight the log). Nothing is silently dropped: the full catalogue walks in pages.
+**Every** registered model, **organized by provider**: first the provider list (with its count, paged), one tap drills into its models (paged, ◀/▶ arrows, ⬅️ back); one tap on a model pins the route for that session's next request (afterwards the logged header rules again — one tap switches, it does not fight the log). Nothing is silently dropped: the full catalogue walks in pages. When the picked model exposes reasoning levels (effort), the picker opens one more step before pinning the route: one button per level, ✅ the current one, ⭐ the adapter default, and "↩️ Provider default" to clear it.
 
+### `/reasoning`
+Changes only the current model's reasoning level (effort): opens the level picker the adapter exposes (`ctx.llm.resolveModelInfo`), with ✅ the current one and ⭐ the default. One tap pins it without changing the model; "↩️ Provider default" clears it. When the model exposes no levels, it says so.
 ### `/usagestats`
 The session's tokens: last turn and accumulated, plus context occupancy (`used / window`) when the token-meter is composed.
 

@@ -31,8 +31,10 @@ Las sesiones mapeadas: id corto, título, punto verde si está activa en este pr
 Apunta la raíz del chat a una sesión: lo que escribas sin hilo va a esa sesión. `/detach` desacopla la raíz.
 
 ### `/models`
-**Todos** los modelos registrados, **organizados por proveedor**: primero la lista de proveedores (con su cantidad, paginada), un toque entra a sus modelos (paginados, flechas ◀/▶, ⬅️ volver); un toque en un modelo fija la ruta para el próximo request de esa sesión (después vuelve a mandar el header registrado — un toque cambia, no pelea con el log). Nada se recorta en silencio: el catálogo completo se recorre por páginas.
+**Todos** los modelos registrados, **organizados por proveedor**: primero la lista de proveedores (con su cantidad, paginada), un toque entra a sus modelos (paginados, flechas ◀/▶, ⬅️ volver); un toque en un modelo fija la ruta para el próximo request de esa sesión (después vuelve a mandar el header registrado — un toque cambia, no pelea con el log). Nada se recorta en silencio: el catálogo completo se recorre por páginas. Si el modelo elegido expone niveles de razonamiento (effort), el picker abre un paso más antes de fijar la ruta: un botón por nivel, ✅ el actual, ⭐ el default del adaptador, y "↩️ Default del proveedor" para limpiarlo.
 
+### `/reasoning`
+Cambia solo el nivel de razonamiento (effort) del modelo actual de la sesión: abre el picker de niveles que el adaptador expone (`ctx.llm.resolveModelInfo`), con ✅ el actual y ⭐ el default. Un toque lo fija sin cambiar el modelo; "↩️ Default del proveedor" lo limpia. Si el modelo no expone niveles, lo dice.
 ### `/usagestats`
 Tokens de la sesión: el último turno y el acumulado, más la ocupación de contexto (`usados / ventana`) cuando el token-meter está compuesto.
 

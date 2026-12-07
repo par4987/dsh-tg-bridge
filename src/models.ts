@@ -3,11 +3,14 @@
  * paginated. Nothing is silently dropped — a large catalogue walks in
  * pages instead of truncating.
  *
- * Two views ride one message:
+ * Three views ride one message:
  *  - **providers**: one button per provider with its model count; tapping
  *    drills in. Both lists paginate in pages of `MODELS_PAGE`.
  *  - **models**: the provider's models grouped under its name; tapping one
  *    pins it (`m:<i>` session / `d:<i>` default), `⬅️` returns to providers.
+ *  - **effort**: when the picked model exposes reasoning levels
+ *    (`ctx.llm.resolveModelInfo(...).reasoning`), the levels are offered
+ *    before the pin lands (`me:<i>` sets one, `me:d` clears it).
  *
  * The pure render works on a `ModelPickerState`; `index.ts` keeps that state
  * per message and re-edits the same card as the person navigates.
@@ -27,6 +30,23 @@ export interface ProviderEntry {
   count: number
 }
 
+/** One selectable reasoning level, as the adapter named it. */
+export interface ReasoningEffortEntry {
+  /** Opaque stable value the selection accepts. */
+  id: string
+  /** Human-readable effort name for the button. */
+  name: string
+  /** Optional user-facing distinction from otherwise similar efforts. */
+  description?: string
+}
+
+/** The reasoning levels one exact route exposes. */
+export interface ReasoningInfo {
+  efforts: ReasoningEffortEntry[]
+  /** The adapter's own default, when it configured one. */
+  defaultEffort?: string
+}
+
 /** How a tap on a model lands: on this session, or on the profile default. */
 export type ModelPickPurpose = 'session' | 'default'
 
@@ -43,6 +63,16 @@ export interface ModelPickerState {
   page: number
   /** The current route line ("➡️ Actual …"), when known. */
   current?: string
+  /** A model tap waiting for its reasoning level; the effort view while set. */
+  pendingEffort?: {
+    provider: string
+    model: string
+    efforts: ReasoningEffortEntry[]
+    /** The adapter's own default, marked on its button. */
+    defaultEffort?: string
+  }
+  /** The effort the current route runs with, when the agent exposes it. */
+  currentEffort?: string
 }
 
 /** Page size — both views, both lists. Telegram caps keyboards; 8 rows are comfortable. */
@@ -74,6 +104,26 @@ export interface ModelButton {
 export function renderModelPicker(state: ModelPickerState): { text: string, keyboard: ModelButton[][] } {
   const pickPrefix = state.purpose === 'default' ? 'd' : 'm'
   const keyboard: ModelButton[][] = []
+
+  if (state.pendingEffort !== undefined) {
+    // ── effort view: the picked model's reasoning levels ──
+    const pending = state.pendingEffort
+    pending.efforts.forEach((effort, index) => {
+      const mark = effort.id === state.currentEffort ? '✅ ' : effort.id === pending.defaultEffort ? '⭐ ' : ''
+      keyboard.push([{ text: `${mark}${effort.name}`.slice(0, 60), callback_data: `me:${index}` }])
+    })
+    keyboard.push([{ text: t('models_effort_default'), callback_data: 'me:d' }])
+    keyboard.push([{ text: t('models_nav_back_models'), callback_data: 'mback' }])
+    const lines = [t('models_effort_title', {
+      provider: escapeHtml(pending.provider),
+      model: escapeHtml(pending.model),
+    })]
+    if (state.currentEffort !== undefined) {
+      lines.push(t('models_effort_current', { effort: escapeHtml(state.currentEffort) }))
+    }
+    lines.push(t('models_effort_pick'))
+    return { text: lines.join('\n'), keyboard }
+  }
 
   if (state.provider !== undefined) {
     // ── models view: one provider's models, paged ──

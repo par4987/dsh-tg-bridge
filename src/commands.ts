@@ -130,6 +130,8 @@ export interface CommandDeps {
   runningSessions: () => string[]
   /** Send the `/models` route picker for a session (or the chat root); `default` pins the profile default instead. */
   sendModelPicker: (sessionId: string | undefined, current: string | undefined, routes: ModelRoute[], purpose?: 'session' | 'default') => Promise<void>
+  /** Send the reasoning-level picker for the session's current model; a string is the refusal to show instead. */
+  sendReasoningPicker: (sessionId: string) => Promise<string | undefined>
   /** Feed a free-text answer to the armed question; false when none is armed. */
   answerFreeText: (sessionId: string, text: string) => boolean
   /** Deliver one text prompt to a session (followup/steer by its status). */
@@ -491,6 +493,12 @@ export async function handleCommand(
       if (state.rootSession() === undefined) return t('detach_none')
       state.setRootSession(undefined)
       return t('detach_done')
+    }
+
+    case 'reasoning': {
+      const id = targetSession
+      if (id === undefined) return t('reasoning_needs_session')
+      return deps.sendReasoningPicker(id)
     }
 
     case 'models': {

@@ -90,4 +90,30 @@ export const modelsChecks: Check[] = [
     const tap = providerRendered.keyboard.find((row) => row[0]?.callback_data.startsWith('d:'))
     assert(tap !== undefined, 'a default-purpose pick uses the d: prefix')
   }),
+
+  define('the effort view offers every level, marks current and default', () => {
+    setLocale('es')
+    const rendered = renderModelPicker({
+      purpose: 'session',
+      routes: [],
+      providers: [],
+      page: 0,
+      pendingEffort: {
+        provider: 'p',
+        model: 'm',
+        efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }],
+        defaultEffort: 'high',
+      },
+      currentEffort: 'low',
+    })
+    assert(rendered.text.includes('Razonamiento'), 'the effort view names itself')
+    assert(rendered.text.includes('Actual'), 'the current level line draws')
+    const buttons = rendered.keyboard.flat()
+    assert(buttons.some((b) => b.callback_data === 'me:0'), 'the first level is tappable')
+    assert(buttons.some((b) => b.callback_data === 'me:1'), 'the second level is tappable')
+    assert(buttons.some((b) => b.callback_data === 'me:d'), 'the provider default row exists')
+    assert(buttons.some((b) => b.callback_data === 'mback'), 'the back row exists')
+    assert(buttons[0]?.text.startsWith('✅'), 'the current level is marked')
+    assert(buttons[1]?.text.startsWith('⭐'), 'the adapter default is marked')
+  }),
 ]

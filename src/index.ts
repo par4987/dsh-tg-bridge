@@ -42,7 +42,7 @@ import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/cordis-plugin-timer'
 import { Telegram, DryRunTelegram, type Update } from './telegram.ts'
 import { MessageCards, chunkButtons } from './cards.ts'
-import { providerModels, providersOf, renderModelPicker, type ModelPickerState } from './models.ts'
+import { providerModels, providersOf, renderModelPicker, type ModelPickerState, type ReasoningInfo } from './models.ts'
 import { Config, requireChatId, resolveToken } from './config.ts'
 import { BridgeState } from './state.ts'
 import { TurnRenderer } from './stream.ts'
@@ -693,27 +693,64 @@ export function apply(ctx: Context, config: Config): void {
    * Pin a session's route. Current harnesses take it through
    * `agent.model.select()` — called BEFORE step preparation, because
    * `agent/request` may no longer rewrite `provider`/`model`/
-   * `reasoningEffort` afterwards. Absent effort clears any inherited one,
-   * unless it is the same route already pinned with an effort. Older
-   * harnesses fall back to a one-shot `agent/request` patch.
+   * `reasoningEffort` afterwards. `effort`: a string sets it, `null` clears
+   * it, `undefined` keeps the effort of the same route (or the provider
+   * default on a different one). Older harnesses fall back to a one-shot
+   * `agent/request` patch that carries only the route.
    */
-  function applyModelPin(sessionId: string, route: { provider: string, model: string }): void {
+  function applyModelPin(
+    sessionId: string,
+    route: { provider: string, model: string },
+    effort?: string | null,
+  ): void {
     const id = brandString<SessionId>(sessionId)
     const agent = ctx.agents.get(id) ?? owned.get(sessionId)?.agent
     const model = (agent as unknown as { model?: AgentModelLike } | undefined)?.model
     if (model !== undefined && typeof model.select === 'function') {
       const selection: { provider: string, model: string, reasoningEffort?: string } = { ...route }
       const previous = model.current?.()
-      if (previous !== undefined
+      const sameRoute = previous !== undefined
         && previous.provider === route.provider
         && previous.model === route.model
-        && previous.reasoningEffort !== undefined) {
+      if (typeof effort === 'string') {
+        selection.reasoningEffort = effort
+      } else if (effort === undefined && sameRoute && previous.reasoningEffort !== undefined) {
+        // A plain model tap on the route already pinned keeps its level.
         selection.reasoningEffort = previous.reasoningEffort
       }
+      // `effort === null` leaves the field out: the provider default rules.
       model.select(selection)
       return
     }
     pendingRoutes.set(sessionId, route)
+  }
+
+  /** The reasoning levels one exact route exposes, or undefined when none. */
+  async function reasoningOf(provider: string, model: string): Promise<ReasoningInfo | undefined> {
+    try {
+      const info = await ctx.llm.resolveModelInfo(provider, model)
+      const reasoning = info.reasoning
+      if (reasoning === undefined || reasoning.efforts.length === 0) return undefined
+      return {
+        efforts: reasoning.efforts.map((effort) => ({
+          id: effort.id,
+          name: effort.name,
+          ...(effort.description !== undefined ? { description: effort.description } : {}),
+        })),
+        ...(reasoning.defaultEffort !== undefined ? { defaultEffort: reasoning.defaultEffort } : {}),
+      }
+    } catch {
+      // An adapter that cannot resolve the route exposes no levels; the pin
+      // still lands with the provider default.
+      return undefined
+    }
+  }
+
+  /** The effort the live agent runs with, when it exposes one. */
+  function effortOf(sessionId: string): string | undefined {
+    const agent = ctx.agents.get(brandString<SessionId>(sessionId))
+    const model = (agent as unknown as { model?: AgentModelLike } | undefined)?.model
+    return model?.current?.()?.reasoningEffort
   }
 
   ctx.on('agent/request', async (payload, next) => {
@@ -1014,16 +1051,58 @@ export function apply(ctx: Context, config: Config): void {
   }
 
   /**
+   * The `/reasoning` picker: the current model's reasoning levels, offered
+   * on the same card machinery as `/models` (effort view only). A string
+   * comes back instead when nothing can be offered.
+   */
+  async function sendReasoningPicker(sessionId: string): Promise<string | undefined> {
+    const resolved = await resolveAgent(sessionId)
+    if (resolved.agent === undefined) return resolved.refusal ?? t('resume_none')
+    const header = resolved.agent.session.requestHeader()
+    if (header === undefined) return t('reasoning_no_model')
+    const reasoning = await reasoningOf(header.config.provider, header.config.model)
+    if (reasoning === undefined) return t('models_effort_none')
+    const currentEffort = effortOf(sessionId)
+    const picker: ModelPickerState = {
+      purpose: 'session',
+      routes: [],
+      providers: [],
+      page: 0,
+      current: t('models_current', {
+        provider: escapeHtml(header.config.provider),
+        model: escapeHtml(header.config.model),
+      }),
+      pendingEffort: {
+        provider: header.config.provider,
+        model: header.config.model,
+        ...reasoning,
+      },
+      ...(currentEffort === undefined ? {} : { currentEffort }),
+    }
+    const rendered = renderModelPicker(picker)
+    const thread = state.threadOf(sessionId)
+    const messageId = await telegram.sendMessage(chatId, rendered.text, {
+      parseMode: 'HTML',
+      ...(thread === undefined ? {} : { messageThreadId: thread }),
+      replyMarkup: { inline_keyboard: rendered.keyboard },
+    })
+    if (messageId !== null) modelCards.set(messageId, picker)
+    return undefined
+  }
+
+  /**
    * One tap on the picker. Navigation re-renders the same message:
    * `mprov:` drills into a provider, `mpage:`/`mppage:` turn pages,
-   * `mback` returns to providers, `mnoop` swallows the page label.
-   * `m:` pins the route for the session's next request; `d:` saves it as
-   * the profile's default for new sessions.
+   * `mback` steps back one view (effort → models → providers), `mnoop`
+   * swallows the page label. `m:`/`d:` pick a model and, when it exposes
+   * reasoning levels, open the effort view first; `me:<i>` pins the route
+   * with that level and `me:d` pins it with the provider default.
    */
   async function handleModelCallback(payload: string, messageId: number | undefined, cqId: string, sessionId: string): Promise<boolean> {
     const purpose = payload.startsWith('m:') ? 'session' : payload.startsWith('d:') ? 'default' : undefined
     const isModelTap = purpose !== undefined
-    const isNav = payload.startsWith('mprov:') || payload.startsWith('mpage:') || payload.startsWith('mppage:') || payload === 'mback' || payload === 'mnoop'
+    const isNav = payload.startsWith('mprov:') || payload.startsWith('mpage:') || payload.startsWith('mppage:')
+      || payload.startsWith('me:') || payload === 'mback' || payload === 'mnoop'
     if (!isModelTap && !isNav) return false
     const picker = modelCards.get(messageId)
     if (picker === undefined) {
@@ -1049,9 +1128,15 @@ export function apply(ctx: Context, config: Config): void {
     }
     if (payload === 'mback') {
       await ack()
-      // Back to providers: drop the provider selection.
-      const { provider: _dropped, ...rest } = picker
-      await redraw({ ...rest, page: 0 })
+      if (picker.pendingEffort !== undefined) {
+        // Effort view → models view.
+        const { pendingEffort: _picked, currentEffort: _effort, ...rest } = picker
+        await redraw(rest)
+      } else {
+        // Models view → providers.
+        const { provider: _dropped, ...rest } = picker
+        await redraw({ ...rest, page: 0 })
+      }
       return true
     }
     if (payload.startsWith('mprov:')) {
@@ -1076,6 +1161,57 @@ export function apply(ctx: Context, config: Config): void {
       await redraw({ ...picker, page })
       return true
     }
+    if (payload.startsWith('me:')) {
+      const pending = picker.pendingEffort
+      if (pending === undefined) {
+        await ack(t('form_inactive'))
+        return true
+      }
+      const raw = payload.slice(3)
+      const effort = raw === 'd' ? null : pending.efforts[Number(raw)]
+      if (effort === undefined) {
+        await ack(t('form_inactive'))
+        return true
+      }
+      const level = effort === null ? null : effort.id
+      if (picker.purpose === 'default') {
+        modelCards.drop(messageId)
+        try {
+          await ctx.agentDefaultModel.saveSelection({
+            provider: pending.provider,
+            model: pending.model,
+            ...(level === null ? {} : { reasoningEffort: level as never }),
+          })
+          await ack()
+          const name = effort === null ? t('models_effort_default_short') : effort.name
+          await telegram.sendMessage(chatId, t('config_model_set', {
+            provider: escapeHtml(pending.provider),
+            model: escapeHtml(pending.model),
+          }) + `\n${t('models_effort_set', { effort: escapeHtml(name) })}`, { parseMode: 'HTML' })
+            .catch((error) => log('warn', 'default model receipt', error))
+        } catch (error) {
+          await ack(t('config_model_fail', { detail: safe(error).slice(0, 160) }), true)
+        }
+        return true
+      }
+      if (sessionId.length === 0) {
+        await ack(t('msg_no_target'))
+        return true
+      }
+      applyModelPin(sessionId, pending, level)
+      modelCards.drop(messageId)
+      await ack()
+      const name = effort === null ? t('models_effort_default_short') : effort.name
+      const thread = state.threadOf(sessionId)
+      await telegram.sendMessage(chatId, t('models_switched', {
+        provider: escapeHtml(pending.provider),
+        model: escapeHtml(pending.model),
+      }) + `\n${t('models_effort_set', { effort: escapeHtml(name) })}`, {
+        parseMode: 'HTML',
+        ...(thread === undefined ? {} : { messageThreadId: thread }),
+      }).catch((error) => log('warn', 'models switch receipt', error))
+      return true
+    }
 
     // ── model tap ──
     const prefixLen = 2
@@ -1089,6 +1225,18 @@ export function apply(ctx: Context, config: Config): void {
     const route = list[index]
     if (route === undefined) {
       await ack(t('form_inactive'))
+      return true
+    }
+    // A model with reasoning levels opens the effort view before pinning.
+    const reasoning = await reasoningOf(route.provider, route.model)
+    if (reasoning !== undefined) {
+      await ack()
+      const currentEffort = sessionId.length === 0 ? undefined : effortOf(sessionId)
+      await redraw({
+        ...picker,
+        pendingEffort: { ...route, ...reasoning },
+        ...(currentEffort === undefined ? {} : { currentEffort }),
+      })
       return true
     }
     if (purpose === 'default') {
@@ -1184,6 +1332,7 @@ export function apply(ctx: Context, config: Config): void {
     isLive,
     runningSessions: () => [...liveStatus.entries()].filter(([, status]) => status === 'running').map(([id]) => id),
     sendModelPicker,
+    sendReasoningPicker,
     answerFreeText: (sessionId, text) => {
       const pending = answerers.pendingFreeText(sessionId)
       if (pending === undefined) return false
@@ -1399,6 +1548,7 @@ export function apply(ctx: Context, config: Config): void {
       { command: 'send', description: 'Message another session' },
       { command: 'use', description: 'Point the chat root at a session' },
       { command: 'models', description: 'Model routes' },
+      { command: 'reasoning', description: 'Reasoning level' },
       { command: 'usage', description: 'Session now' },
       { command: 'usagestats', description: 'Session token usage' },
       { command: 'context', description: 'Context occupancy' },
