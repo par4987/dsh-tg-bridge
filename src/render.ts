@@ -145,6 +145,14 @@ export function chunkHtml(html: string, limit = MAX_MESSAGE): string[] {
 }
 
 /** Last two path segments, so `C:\very\long\root\src\file.ts` stays short. */
+/** Bytes → "512 MB" / "12.3 GB" for the `/load` report. */
+export function fmtBytes(value: number): string {
+  if (value >= 1024 ** 3) return `${(value / 1024 ** 3).toFixed(1)} GB`
+  if (value >= 1024 ** 2) return `${Math.round(value / 1024 ** 2)} MB`
+  if (value >= 1024) return `${Math.round(value / 1024)} KB`
+  return `${Math.round(value)} B`
+}
+
 export function shortPath(path: string, max = 48): string {
   if (path.length === 0) return ''
   const parts = path.replace(/\\/g, '/').split('/').filter(Boolean)

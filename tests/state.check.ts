@@ -127,4 +127,17 @@ export const stateChecks: Check[] = [
     state.touchIdle('ses-1', Date.now())
     assert(state.entries()[0]?.[1].mappedAt === first, 'mappedAt does not move on later writes')
   }),
+
+  define('the upload destination round-trips and clears', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'tg-bridge-state-'))
+    const state = new BridgeState(join(dir, 'state.json'))
+    assert(state.uploadTargetOf('ses-1') === undefined, 'no destination by default')
+    state.setUploadTarget('ses-1', 'C:/tmp/inbox')
+    assert(state.uploadTargetOf('ses-1') === 'C:/tmp/inbox', 'the destination reads back')
+    const reloaded = new BridgeState(join(dir, 'state.json'))
+    assert(reloaded.uploadTargetOf('ses-1') === 'C:/tmp/inbox', 'it survives a reload')
+    reloaded.setUploadTarget('ses-1', undefined)
+    assert(reloaded.uploadTargetOf('ses-1') === undefined, 'off clears it')
+    rmSync(dir, { recursive: true, force: true })
+  }),
 ]

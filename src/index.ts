@@ -935,6 +935,20 @@ export function apply(ctx: Context, config: Config): void {
       const file = await telegram.getFile(document.file_id)
       if (file.file_path === undefined) throw new Error('no file_path')
       const bytes = await telegram.downloadFile(file.file_path)
+      // `/subir` set a destination: the file lands there verbatim (text or
+      // binary alike) and the agent is told its path on the next turn.
+      const uploadDir = state.uploadTargetOf(target)
+      if (uploadDir !== undefined) {
+        const saved = saveBinary(name, bytes, uploadDir)
+        await send(target, t('upload_saved', { name: escapeHtml(name), path: escapeHtml(saved) }))
+        const captionText = caption.trim()
+        state.touchIdle(target)
+        await deliverPrompt(target, [{
+          type: 'text',
+          text: t('upload_told', { path: saved, text: captionText }),
+        }])
+        return
+      }
       const content: ContentBlock[] = []
       if (isTextLike(name, document.mime_type ?? '', bytes)) {
         const text = decodeText(bytes).slice(0, DOC_MAX_CHARS)
@@ -1563,6 +1577,9 @@ export function apply(ctx: Context, config: Config): void {
       { command: 'sh', description: 'Run a shell command' },
       { command: 'git', description: 'Project changes and diff' },
       { command: 'worktree', description: 'Git worktrees' },
+      { command: 'diff', description: 'Hunk-level diff' },
+      { command: 'load', description: 'Machine load' },
+      { command: 'subir', description: 'Upload destination' },
       { command: 'macro', description: 'Named prompts' },
       { command: 'recent', description: 'Latest prompts' },
       { command: 'watch', description: 'Mirror selection' },

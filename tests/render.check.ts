@@ -1,6 +1,6 @@
 /** Render pipeline: escape-first HTML, balance, chunk, diffs, tool cards. */
 import { assert, define, type Check } from './harness.ts'
-import { balanceHtml, chunkHtml, escapeHtml, formatDiff, formatToolCard, toHtml } from '../src/render.ts'
+import { balanceHtml, chunkHtml, escapeHtml, fmtBytes, formatDiff, formatToolCard, toHtml } from '../src/render.ts'
 
 export const renderChecks: Check[] = [
   define('escapeHtml escapes every entity', () => {
@@ -63,5 +63,12 @@ export const renderChecks: Check[] = [
     const card = formatToolCard({ name: 'bash', input: { command: 'pnpm test' }, status: 'completed', cancelledLabel: 'cancelada' })
     assert(card.includes('pnpm test'), 'the command is the visible line')
     assert(card.includes('✅'), 'the completed mark shows')
+  }),
+
+  define('fmtBytes scales bytes, KB, MB and GB', () => {
+    assert(fmtBytes(512) === '512 B', 'bytes stay bytes')
+    assert(fmtBytes(2048) === '2 KB', 'kilobytes round')
+    assert(fmtBytes(5 * 1024 ** 2) === '5 MB', 'megabytes round')
+    assert(fmtBytes(12.3 * 1024 ** 3) === '12.3 GB', 'gigabytes keep one decimal')
   }),
 ]

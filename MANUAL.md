@@ -15,7 +15,7 @@ Responder con reply a un mensaje de Telegram agrega la cita al prompt — útil 
 Escribilos en cualquier hilo (actúan sobre esa sesión) o en la raíz del chat (actúan sobre la sesión apuntada por `/use`).
 
 ### `/help`
-Un botón por comando; cada uno abre la sección de ese comando en este mismo manual (la que estás leyendo, embarcada con el paquete), renderizada para Telegram, con "⬅️" para volver a la lista.
+También `/start`. Un botón por comando; cada uno abre la sección de ese comando en este mismo manual (la que estás leyendo, embarcada con el paquete), renderizada para Telegram, con "⬅️" para volver a la lista.
 
 ### `/new [ruta|título]`
 Crea una sesión nueva:
@@ -31,7 +31,7 @@ Las sesiones mapeadas: id corto, título, punto verde si está activa en este pr
 Apunta la raíz del chat a una sesión: lo que escribas sin hilo va a esa sesión. `/detach` desacopla la raíz.
 
 ### `/models`
-**Todos** los modelos registrados, **organizados por proveedor**: primero la lista de proveedores (con su cantidad, paginada), un toque entra a sus modelos (paginados, flechas ◀/▶, ⬅️ volver); un toque en un modelo fija la ruta para el próximo request de esa sesión (después vuelve a mandar el header registrado — un toque cambia, no pelea con el log). Nada se recorta en silencio: el catálogo completo se recorre por páginas. Si el modelo elegido expone niveles de razonamiento (effort), el picker abre un paso más antes de fijar la ruta: un botón por nivel, ✅ el actual, ⭐ el default del adaptador, y "↩️ Default del proveedor" para limpiarlo.
+**Todos** los modelos registrados, **organizados por proveedor**: primero la lista de proveedores (con su cantidad, paginada), un toque entra a sus modelos (paginados, flechas ◀/▶, ⬅️ volver); un toque en un modelo fija la ruta para el próximo request de esa sesión (después vuelve a mandar el header registrado — un toque cambia, no pelea con el log). Nada se recorta en silencio: el catálogo completo se recorre por páginas. Con texto (`/models glm`) el catálogo se filtra antes: solo proveedores y modelos que coinciden. Si el modelo elegido expone niveles de razonamiento (effort), el picker abre un paso más antes de fijar la ruta: un botón por nivel, ✅ el actual, ⭐ el default del adaptador, y "↩️ Default del proveedor" para limpiarlo.
 
 ### `/reasoning`
 Cambia solo el nivel de razonamiento (effort) del modelo actual de la sesión: abre el picker de niveles que el adaptador expone (`ctx.llm.resolveModelInfo`), con ✅ el actual y ⭐ el default. Un toque lo fija sin cambiar el modelo; "↩️ Default del proveedor" lo limpia. Si el modelo no expone niveles, lo dice.
@@ -42,7 +42,7 @@ Tokens de la sesión: el último turno y el acumulado, más la ocupación de con
 El inbox de la sesión: mensajes esperando su propio turno y steering esperando el próximo paso.
 
 ### `/flush`
-Envía ahora los buffers de coalescing — los mensajes que estás armando con envíos rápidos seguidos.
+Envía ahora los buffers de coalescing — los mensajes que estás armando con envíos rápidos seguidos. Con texto (`/flush <texto>`) es steering directo: el texto entra al turno en curso ya, sin esperar el buffer.
 
 ### `/history [n]`
 Los últimos `n` intercambios (default 8) de la sesión, leídos del log durable. Solo sesiones activas en el proceso o retomables.
@@ -109,6 +109,9 @@ El borrado está **acotado por ruta**: `Remove-Item` se permite dentro de la car
 ### `/git`
 Qué tocó el agente en el proyecto de la sesión: corre `git status --porcelain` + `git diff --numstat` por el servicio de shell en la carpeta de la sesión y arma la lista de cambios con `+/−` por archivo. El botón **"Ver el diff"** manda el working diff como un `.patch` descargable, con una preview inline. Es el diff del proyecto, no de la sesión — varios agentes pueden compartirlo.
 
+### `/diff [filtro]`
+El diff del proyecto partido en **hunks**, cada uno con dos botones: **↩️** revierte solo ese hunk (aplica el parche inverso con <code>git apply -R</code>) y **📝** lo muestra completo. Entre que se dibuja la tarjeta y que tocás, el árbol puede cambiar: al revertir se vuelve a leer el diff y solo se actúa si el hunk sigue idéntico (mismo hash) — si cambió, lo dice en vez de tocar líneas que nadie estaba mirando. Con filtro (`/diff src/`) se muestran solo los hunks de esos archivos; el patch completo sigue en `/git`.
+
 ### `/worktree [new <nombre>]`
 Los worktrees git del proyecto de la sesión. Sin argumento los lista con un botón por worktree que **abre una sesión nueva en esa carpeta** (el thread nace con el primer mensaje, como `/projects`); `/worktree new <nombre>` carvea uno nuevo (una rama nueva basada en HEAD) y avisa dónde quedó — el nombre es un nombre de rama: letras, números, punto, guión y barra, sin espacios ni símbolos.
 
@@ -136,6 +139,9 @@ Ocupación de la ventana: tokens usados contra el contexto del modelo, porcentaj
 ### `/usage`
 La foto del momento de la sesión: ruta de modelo, estado (corriendo/en pausa), tokens del último turno y acumulados, ocupación del contexto.
 
+### `/load`
+La carga de la máquina: espacio libre del disco de la carpeta de la sesión, RAM libre y load average (1/5/15 min) con la cantidad de CPUs.
+
 ### `/clearqueue`
 Vacia el inbox de la sesión (`agent.inbox.clear()`): todo mensaje en espera de próximo turno y todo steering en espera de próximo paso se cancela, en forma durable.
 
@@ -156,6 +162,9 @@ Explorador de archivos de la carpeta de la sesión: carpetas primero, con botone
 
 ### `/ffind <texto>`
 Busca archivos por nombre desde la carpeta de la sesión — insensible a mayúsculas, hasta 4 niveles, saltándose `node_modules`, `.git` y build output; muestra la ruta completa de cada hallazgo.
+
+### `/subir [carpeta|off]`
+Fija el destino de los próximos documentos: mientras esté fijado, cada documento que mandes al hilo se guarda **tal cual** en esa carpeta (texto o binario) en vez de ir inline al agente, y el agente recibe el path la próxima vez que hable. `/subir` sin argumento muestra el destino actual (y sugiere el workspace), `/subir off` lo borra. La ruta es absoluta o relativa a la carpeta de la sesión.
 
 ### `/taskcancel [id|texto]`
 Borra un recordatorio por id, prefijo, o un trozo de su prompt; sin argumento, el último. Borra primero del **almacenamiento Host** (`ctx.schedule.delete`, sin activar la sesión); los recordatorios viejos que viven como eventos del log se borran con el `schedule/change` delete, como siempre.

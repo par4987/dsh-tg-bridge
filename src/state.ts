@@ -43,6 +43,8 @@ interface StoredState {
   wizardDrafts?: Record<string, WizardDraft>
   /** Runtime mirror selection made by `/watch`; absent means everything. */
   watch?: WatchSelection
+  /** Upload destinations set by `/subir`: sessionId -> folder. */
+  upload?: Record<string, string>
 }
 
 /**
@@ -108,6 +110,8 @@ export class BridgeState {
             ...(typeof storedWatch.session === 'string' ? { session: storedWatch.session } : {}),
           }
         : { mode: 'all' }
+      this.uploads = new Map(Object.entries(parsed.upload ?? {})
+        .filter(([, dir]) => typeof dir === 'string'))
     } catch {
       /* first run or a corrupt file — start empty */
     }
@@ -118,6 +122,7 @@ export class BridgeState {
   private locale: 'es' | 'en' | undefined
   private drafts = new Map<string, WizardDraft>()
   private watch: WatchSelection = { mode: 'all' }
+  private uploads = new Map<string, string>()
 
   private persist(): void {
     try {
@@ -132,6 +137,7 @@ export class BridgeState {
         ...(this.rootTarget === undefined ? {} : { rootTarget: this.rootTarget }),
         ...(this.locale === undefined ? {} : { locale: this.locale }),
         ...(this.watch.mode === 'all' ? {} : { watch: this.watch }),
+        ...(this.uploads.size === 0 ? {} : { upload: Object.fromEntries(this.uploads) }),
       }
       writeFileSync(this.file, JSON.stringify(payload, null, 2), 'utf-8')
     } catch (error) {
@@ -372,6 +378,24 @@ export class BridgeState {
     if (this.watch.mode === 'off') return false
     if (this.watch.mode === 'one') return this.watch.session === sessionId
     return true
+  }
+
+  /** The upload destination `/subir` set for a session, when one is set. */
+  uploadTargetOf(sessionId: string): string | undefined {
+    this.load()
+    return this.uploads.get(sessionId)
+  }
+
+  /** Set (or, with undefined, clear) a session's upload destination. */
+  setUploadTarget(sessionId: string, dir: string | undefined): void {
+    this.load()
+    if (dir === undefined) {
+      if (!this.uploads.delete(sessionId)) return
+    } else {
+      if (this.uploads.get(sessionId) === dir) return
+      this.uploads.set(sessionId, dir)
+    }
+    this.persist()
   }
 
   /** Flush the state file now; returns whether one exists. */

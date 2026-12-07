@@ -9,8 +9,8 @@
  * session/title renames, the compaction seam, agent/request route pins) the
  * command drives that mechanism instead of a bridge-private imitation.
  */
-import { rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { rmSync, statSync, statfsSync, writeFileSync } from 'node:fs'
+import { cpus, freemem, loadavg, tmpdir, totalmem } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -37,9 +37,10 @@ import { renderDashboard, type DashboardFacts, type DashboardStore } from './das
 import { renderQueue, type InboxLike, type QueueItem } from './queue.ts'
 import { fetchRuns, formatRuns, DEFAULT_REPO } from './ci.ts'
 import { UNARCHIVE_PAGE, renderUnarchive, type ArchivedRow } from './unarchive.ts'
+import { hunkPatch, splitDiff, type DiffHunk } from './diff.ts'
 import { manualToHtml, parseManualSections, readManual } from './manual.ts'
 import type { RemoteAnswererStatus } from './remoteclient.ts'
-import { escapeHtml, shortPath } from './render.ts'
+import { escapeHtml, fmtBytes, shortPath } from './render.ts'
 import { setLocale, locale, t } from './locale.ts'
 import { safe } from './log.ts'
 
@@ -106,6 +107,7 @@ export type CardPayload =
   | { kind: 'queue', buttons: CardButton[], items: QueueItem[] }
   | { kind: 'unarchive', buttons: CardButton[], candidates: string[], page: number, query: string }
   | { kind: 'newsession', buttons: CardButton[], paths: string[], title: string }
+  | { kind: 'diff', buttons: CardButton[], hunks: DiffHunk[], session: string }
 
 /** What the command handlers need from the bridge. */
 export interface CommandDeps {
@@ -355,6 +357,7 @@ export async function handleCommand(
     sessionId === undefined ? '?' : (state.titleOf(sessionId) ?? sessionId.slice(0, 18))
 
   switch (command) {
+    case 'start':
     case 'help': {
       // One tappable entry per command, the manual's own section behind each.
       // When the shipped manual cannot be read, the static list still answers.
@@ -501,6 +504,7 @@ export async function handleCommand(
       return deps.sendReasoningPicker(id)
     }
 
+    case 'model':
     case 'models': {
       try {
         const routes: ModelRoute[] = []
@@ -509,6 +513,11 @@ export async function handleCommand(
             routes.push({ provider: provider.id, model: model.id })
           }
         }
+        const filter = args.trim().toLowerCase()
+        const shown = filter.length === 0
+          ? routes
+          : routes.filter((route) => `${route.provider}/${route.model}`.toLowerCase().includes(filter))
+        if (shown.length === 0) return t('models_no_match', { q: escapeHtml(args.trim()) })
         let current: string | undefined
         if (targetSession !== undefined) {
           const resolved = await deps.resolveAgent(targetSession)
@@ -523,12 +532,12 @@ export async function handleCommand(
           }
         }
         if (targetSession !== undefined) {
-          await deps.sendModelPicker(targetSession, current, routes)
+          await deps.sendModelPicker(targetSession, current, shown)
           return undefined
         }
         // At the chat root, the same paginated picker; picks then need a
         // session (thread or /use) and say so.
-        await deps.sendModelPicker(undefined, current, routes)
+        await deps.sendModelPicker(undefined, current, shown)
         return undefined
       } catch (error) {
         return t('models_fail', { detail: escapeHtml(safe(error)) })
@@ -618,8 +627,60 @@ export async function handleCommand(
     }
 
     case 'flush': {
+      const text = args.trim()
+      // With text, it is a direct steer into the running turn, like opencode.
+      if (text.length > 0 && targetSession !== undefined) {
+        await deps.deliverPromptText(targetSession, text)
+        state.touchIdle(targetSession)
+        return t('flush_text_done')
+      }
       const flushed = deps.flushAll()
       return flushed > 0 ? t('flush_done', { n: flushed }) : t('flush_none')
+    }
+
+    case 'load': {
+      const cwd = targetSession !== undefined
+        ? (await deps.sessionCwd(targetSession)) ?? deps.workspaceDir()
+        : deps.workspaceDir()
+      const parts: string[] = [t('load_header', { cpus: cpus().length })]
+      try {
+        const stats = statfsSync(cwd)
+        parts.push(t('load_disk', {
+          free: fmtBytes(stats.bavail * stats.bsize),
+          total: fmtBytes(stats.blocks * stats.bsize),
+          path: escapeHtml(shortPath(cwd, 40)),
+        }))
+      } catch {
+        /* the disk of an unreadable path is a missing line, not a failed command */
+      }
+      parts.push(t('load_mem', { free: fmtBytes(freemem()), total: fmtBytes(totalmem()) }))
+      const [one, five, fifteen] = loadavg()
+      parts.push(t('load_cpu', { one: one?.toFixed(2) ?? '?', five: five?.toFixed(2) ?? '?', fifteen: fifteen?.toFixed(2) ?? '?' }))
+      return parts.join('')
+    }
+
+    case 'subir': {
+      const raw = args.trim()
+      const id = targetSession
+      if (id === undefined) return t('msg_no_target')
+      if (raw.toLowerCase() === 'off') {
+        state.setUploadTarget(id, undefined)
+        return t('upload_off')
+      }
+      if (raw.length === 0) {
+        const current = state.uploadTargetOf(id)
+        if (current === undefined) return t('upload_none', { dir: escapeHtml(shortPath(deps.workspaceDir(), 40)) })
+        return t('upload_show', { dir: escapeHtml(shortPath(current, 50)) })
+      }
+      const cwd = (await deps.sessionCwd(id)) ?? deps.workspaceDir()
+      const dir = isAbsolute(raw) ? raw : resolve(cwd, raw)
+      try {
+        if (!statSync(dir).isDirectory()) return t('upload_not_dir', { dir: escapeHtml(dir) })
+      } catch {
+        return t('upload_not_dir', { dir: escapeHtml(dir) })
+      }
+      state.setUploadTarget(id, dir)
+      return t('upload_set', { dir: escapeHtml(shortPath(dir, 50)) })
     }
 
     case 'find': {
@@ -820,6 +881,45 @@ export async function handleCommand(
         buttons: [{ text: t('btn_view_diff'), callback: 'gd:0' }],
         session: id,
       })
+      return undefined
+    }
+
+    case 'diff': {
+      const id = targetSession
+      if (id === undefined) return t('msg_no_target')
+      const shell = deps.shell()
+      if (shell === undefined) return t('shell_unavailable')
+      const cwd = (await deps.sessionCwd(id)) ?? deps.workspaceDir()
+      const diff = await runGit(shell, cwd, ['diff'])
+      if (diff.kind === 'unavailable') return t('shell_unavailable')
+      if (diff.exitCode !== 0) return t('git_fail', { detail: escapeHtml(shellError(diff)) })
+      const filter = args.trim().toLowerCase()
+      const hunks = splitDiff(diff.stdout)
+        .filter((hunk) => filter.length === 0 || hunk.file.toLowerCase().includes(filter))
+      if (hunks.length === 0) return t('gitdiff_clean')
+      const shown = hunks.slice(0, 10)
+      const files = new Set(hunks.map((hunk) => hunk.file)).size
+      const lines = [t('diff_header', { n: hunks.length, files })]
+      shown.forEach((hunk, index) => {
+        const range = /^@@ -[^ ]+ \+([^ ]+) @@/.exec(hunk.hunk)?.[1] ?? ''
+        lines.push(t('diff_row', {
+          i: index + 1,
+          file: escapeHtml(shortPath(hunk.file, 40)),
+          range: escapeHtml(range),
+          add: hunk.added,
+          del: hunk.removed,
+        }))
+      })
+      if (hunks.length > shown.length) lines.push(t('and_more', { n: hunks.length - shown.length }))
+      const buttons: CardButton[] = []
+      for (const hunk of shown) {
+        const name = hunk.file.split(/[\\/]/).pop() ?? hunk.file
+        buttons.push(
+          { text: `↩️ ${name}`.slice(0, 60), callback: `dr:${hunk.hash}` },
+          { text: `📝 ${name}`.slice(0, 60), callback: `de:${hunk.hash}` },
+        )
+      }
+      await deps.sendCard(targetSession, lines.join(''), { kind: 'diff', buttons, hunks: shown, session: id })
       return undefined
     }
 
@@ -1259,6 +1359,7 @@ export async function handleCommand(
       return t('skill_sent', { name: escapeHtml(name) })
     }
 
+    case 'agent':
     case 'agents': {
       const presets = ctx.get('agentPresets') as AgentPresetsLike | undefined
       if (presets === undefined) return t('agents_unavailable')
@@ -1923,6 +2024,56 @@ export async function handleCardCallback(
       if (messageId !== undefined) {
         await deps.rebindCard(messageId, t('new_fail', { detail: escapeHtml(safe(error).slice(0, 160)) }), card)
       }
+    }
+    return true
+  }
+
+  if (payload.startsWith('dr:') || payload.startsWith('de:')) {
+    if (card.kind !== 'diff') return false
+    const hash = payload.slice(3)
+    const hunk = card.hunks.find((candidate) => candidate.hash === hash)
+    if (hunk === undefined) {
+      await answer(t('form_inactive'))
+      return true
+    }
+    if (payload.startsWith('de:')) {
+      await answer()
+      await deps.sendText(card.session, `<pre>${escapeHtml(hunk.hunk.slice(0, 3500))}</pre>`)
+      return true
+    }
+    const shell = deps.shell()
+    if (shell === undefined) {
+      await answer(t('shell_unavailable'), true)
+      return true
+    }
+    const cwd = (await deps.sessionCwd(card.session)) ?? deps.workspaceDir()
+    const current = await runGit(shell, cwd, ['diff'])
+    if (current.kind === 'unavailable') {
+      await answer(t('shell_unavailable'), true)
+      return true
+    }
+    // The card may be older than the file: revert only a hunk that still
+    // exists verbatim in the current diff.
+    const fresh = splitDiff(current.stdout).find((candidate) => candidate.hash === hash)
+    if (fresh === undefined) {
+      await answer(t('diff_stale'), true)
+      return true
+    }
+    const patchPath = join(tmpdir(), `tg-hunk-${Date.now()}.patch`)
+    writeFileSync(patchPath, hunkPatch(fresh), 'utf-8')
+    try {
+      const applied = await runShell(shell, `git apply -R --recount --whitespace=nowarn "${patchPath}"`, cwd, deps.config.shellTimeoutMs)
+      if (applied.kind === 'unavailable') {
+        await answer(t('shell_unavailable'), true)
+        return true
+      }
+      if (applied.exitCode !== 0) {
+        await answer(t('diff_revert_fail', { detail: escapeHtml(shellError(applied).slice(0, 150)) }), true)
+      } else {
+        await answer(t('diff_reverted'))
+      }
+    } finally {
+      rmSync(patchPath, { force: true })
     }
     return true
   }
