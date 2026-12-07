@@ -20,7 +20,7 @@
  * @module dsh-tg-bridge
  */
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 // Side-effect type imports: declaration-merge the waterfalls answered below
@@ -78,6 +78,20 @@ export const inject = ['agentDefaultModel', 'agents', 'llm', 'sessionPersistence
 export { Config }
 
 const REASONING_PREFIX = '💭 '
+
+/**
+ * The installed package version, read beside the bundle: the repo root under
+ * a source launch, the package root under an installed one. An unreadable
+ * manifest reports a sentinel rather than failing the bridge.
+ */
+function installedVersion(): string {
+  try {
+    const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf-8')) as { version?: string }
+    return typeof pkg.version === 'string' ? pkg.version : '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+}
 
 /** Block identity within one turn/step, shared by the live and settlement paths. */
 function blockKey(turn: number, step: number, index: number): string {
@@ -1377,6 +1391,7 @@ export function apply(ctx: Context, config: Config): void {
     isSessionRunning: (sessionId) => liveStatus.get(sessionId) === 'running',
     armInboxReplace: (sessionId, messageId) => { armedReplace.set(sessionId, messageId as UserMessage['id']) },
     armTitleAsk: () => { titleAsk = { threadId: askScope, at: Date.now() } },
+    installedVersion: installedVersion(),
     bridgeStatus: () => ({
       mode: config.mode,
       leading,
@@ -1573,6 +1588,7 @@ export function apply(ctx: Context, config: Config): void {
       { command: 'log', description: 'Session log tail' },
       { command: 'ci', description: 'Latest CI runs' },
       { command: 'ciwatch', description: 'CI run notices' },
+      { command: 'update', description: 'Check for a new version' },
       { command: 'goal', description: 'Session goal' },
       { command: 'todo', description: 'Agent todo list' },
       { command: 'clearqueue', description: 'Empty the inbox' },

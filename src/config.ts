@@ -95,6 +95,8 @@ export interface Config {
   shellTimeoutMs: number
   /** The GitHub repo `/ci` reads; defaults to this bridge's own. */
   ci?: { repo?: string }
+  /** The GitHub repo/branch `/update` compares against; defaults to this bridge's own. */
+  update?: { repo?: string, branch?: string }
   /** Telegram Bot API base URL override. */
   baseUrl?: string
   /** Long-poll timeout in seconds. */
@@ -151,6 +153,10 @@ export const Config: Schema<Config> = Schema.object({
   shellTimeoutMs: Schema.number().min(5_000).max(300_000).default(60_000),
   ci: Schema.object({
     repo: Schema.string(),
+  }),
+  update: Schema.object({
+    repo: Schema.string(),
+    branch: Schema.string(),
   }),
   baseUrl: Schema.string(),
   pollTimeout: Schema.number().min(5).max(90).default(30),

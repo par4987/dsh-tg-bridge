@@ -37,6 +37,7 @@ import { renderDashboard, type DashboardFacts, type DashboardStore } from './das
 import { renderQueue, type InboxLike, type QueueItem } from './queue.ts'
 import { fetchRuns, formatRuns, DEFAULT_REPO } from './ci.ts'
 import { parseCiWatchArg } from './ciwatch.ts'
+import { DEFAULT_UPDATE_BRANCH, DEFAULT_UPDATE_REPO, fetchUpdate } from './update.ts'
 import { formatGoal, formatTodoList, type GoalServiceLike, type TodoItemLike } from './goals.ts'
 import { UNARCHIVE_PAGE, renderUnarchive, type ArchivedRow } from './unarchive.ts'
 import { hunkPatch, splitDiff, type DiffHunk } from './diff.ts'
@@ -178,6 +179,8 @@ export interface CommandDeps {
   armInboxReplace: (sessionId: string, messageId: string) => void
   /** Arm `/new` without a title: the next message in the same scope names it. */
   armTitleAsk: () => void
+  /** The installed package version, for `/update`. */
+  installedVersion: string
 }
 
 /** The session-query surface `/rebuild` and `/export` read (base mounts it). */
@@ -1051,6 +1054,24 @@ export async function handleCommand(
         return formatRuns(shown, repo)
       } catch (error) {
         return t('ci_fail', { detail: escapeHtml(safe(error).slice(0, 160)) })
+      }
+    }
+
+    case 'update': {
+      const repo = deps.config.update?.repo ?? DEFAULT_UPDATE_REPO
+      const branch = deps.config.update?.branch ?? DEFAULT_UPDATE_BRANCH
+      const current = deps.installedVersion
+      try {
+        const info = await fetchUpdate(repo, branch, current, process.env.GITHUB_TOKEN)
+        if (!info.behind) return t('update_current', { version: escapeHtml(current) })
+        const ref = info.sha ?? branch
+        return t('update_behind', {
+          current: escapeHtml(current),
+          latest: escapeHtml(info.latest),
+          cmd: escapeHtml(`github:${repo}#${ref}`),
+        })
+      } catch (error) {
+        return t('update_fail', { detail: escapeHtml(safe(error).slice(0, 160)) })
       }
     }
 

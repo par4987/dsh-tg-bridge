@@ -94,6 +94,14 @@ Without arguments, the summary that matters on the phone: the default model for 
 ### `/fork [id]`
 Forks the session at its last completed turn — the same cut the Web makes: the child inherits the balanced events up to that `turn/end` (`seed` + `inheritedEventCount`), records the lineage (`isSeeded`, `parentSession`, same cwd), and its thread is born with the first message. Without an argument it forks the thread's session; with an id or prefix, that one. A session with no completed turn is refused honestly.
 
+### `/update`
+Compares the installed version with the one published on the repo branch (`update.repo`/`update.branch`, default this plugin's own) and, when a newer one exists, gives the exact install command with the branch commit. The plugin cannot replace its own loaded module: install from the app and restart.
+
+**The three update paths**:
+- **SHA pin (current, safest)**: each version is installed by hand; `/update` tells you which one.
+- **Branch ref** (`github:par4987/dsh-tg-bridge#master`): `dsh plugin --profile desktop update dsh-tg-bridge` re-resolves to the latest commit without reinstalling the row. Less safe: a push runs on your machine unreviewed.
+- **npm package** (the clean path): published with `lib/` already built, `dsh plugin update` takes the latest semver, no `allowBuilds`. Note: the name `dsh-tg-bridge` already exists on npm (another project) — it would need a scope, `@par4987/dsh-tg-bridge`.
+
 ### `/goal [text|done|pause|resume|clear|edit <text>]`
 The session's durable goal (`ctx.goal` of the harness): no argument shows it (phase, rounds, reason when blocked); with text it is **created**; `done` completes it, `pause`/`resume` pause or resume it, `clear` removes it and `edit <text>` changes its objective. An active goal makes the harness continue in rounds by itself until it completes or hits its cap. When the profile composes no goal subsystem it says so.
 

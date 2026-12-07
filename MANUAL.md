@@ -92,6 +92,14 @@ Sin argumentos, el resumen que importa en el teléfono: modelo default de las se
 ### `/fork [id]`
 Forkea la sesión en su último turno completado — el mismo corte que hace la Web: la hija hereda los eventos balanceados hasta ese `turn/end` (`seed` + `inheritedEventCount`), registra el linaje (`isSeeded`, `parentSession`, mismo cwd) y su hilo nace con el primer mensaje. Sin argumento, forkea la sesión del hilo; con id o prefijo, esa. Una sesión sin turnos completados se rechaza con honestidad.
 
+### `/update`
+Compara la versión instalada con la publicada en la rama del repo (`update.repo`/`update.branch`, default los de este plugin) y, si hay una nueva, te da el comando de instalación exacto con el commit de la rama. El plugin no puede reemplazar su propio módulo cargado: instala desde la app y reinicia.
+
+**Las tres vías de actualización**:
+- **Pin por SHA (la actual, la más segura)**: cada versión se instala a mano; `/update` te avisa cuál toca.
+- **Ref de rama** (`github:par4987/dsh-tg-bridge#master`): `dsh plugin --profile desktop update dsh-tg-bridge` re-resuelve al último commit sin reinstalar la fila. Menos seguro: un push corre en tu máquina sin revisión.
+- **Paquete npm** (el camino limpio): publicado con `lib/` ya compilado, `dsh plugin update` toma la última versión semver, sin `allowBuilds`. Ojo: el nombre `dsh-tg-bridge` ya existe en npm (otro proyecto) — habría que publicar scopeado, `@par4987/dsh-tg-bridge`.
+
 ### `/goal [texto|done|pause|resume|clear|edit <texto>]`
 El objetivo durable de la sesión (`ctx.goal` del harness): sin argumento lo muestra (fase, rondas, motivo si está bloqueado); con texto lo **crea**; `done` lo completa, `pause`/`resume` lo pausan o reanudan, `clear` lo borra y `edit <texto>` cambia su objetivo. Un objetivo activo hace que el harness continúe solo en rondas hasta completarlo o agotar su tope. Si el perfil no compone el subsistema, lo dice.
 
