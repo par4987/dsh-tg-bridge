@@ -1,9 +1,12 @@
 {
-  "name": "dsh-tg-bridge",
-  "version": "0.8.1",
+  "name": "@par4987/dsh-tg-bridge",
+  "version": "0.9.0",
   "description": "Bidirectional Telegram bridge for DeepSeek Harness: one forum thread per session, prompts, live rendering, questions, permissions, media and scheduled tasks — as an installable dsh bundle.",
   "type": "module",
   "license": "MIT",
+  "publishConfig": {
+    "access": "public"
+  },
   "author": "par4987",
   "repository": {
     "type": "git",
