@@ -1,5 +1,5 @@
 {
-  "name": "@par4987/dsh-tg-bridge",
+  "name": "@pired/dsh-tg-bridge",
   "version": "0.9.1",
   "description": "Bidirectional Telegram bridge for DeepSeek Harness: one forum thread per session, prompts, live rendering, questions, permissions, media and scheduled tasks — as an installable dsh bundle.",
   "type": "module",

@@ -100,7 +100,7 @@ Compares the installed version with the one published on the repo branch (`updat
 **The three update paths**:
 - **SHA pin (current, safest)**: each version is installed by hand; `/update` tells you which one.
 - **Branch ref** (`github:par4987/dsh-tg-bridge#master`): `dsh plugin --profile desktop update` re-resolves to the latest commit without reinstalling the row. Less safe: a push runs on your machine unreviewed.
-- **npm package** (the clean path): `@par4987/dsh-tg-bridge`, published with `lib/` already built — `dsh plugin --profile desktop update @par4987/dsh-tg-bridge` takes the latest semver, no `allowBuilds` (the unscoped name is taken on npm by another project).
+- **npm package** (the clean path): `@pired/dsh-tg-bridge`, published with `lib/` already built — `dsh plugin --profile desktop update @pired/dsh-tg-bridge` takes the latest semver, no `allowBuilds` (the unscoped name is taken on npm by another project).
 
 ### `/goal [text|done|pause|resume|clear|edit <text>]`
 The session's durable goal (`ctx.goal` of the harness): no argument shows it (phase, rounds, reason when blocked); with text it is **created**; `done` completes it, `pause`/`resume` pause or resume it, `clear` removes it and `edit <text>` changes its objective. An active goal makes the harness continue in rounds by itself until it completes or hits its cap. When the profile composes no goal subsystem it says so.

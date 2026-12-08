@@ -16,4 +16,4 @@
 
 - insert:
     - id: tg-bridge
-      name: '@par4987/dsh-tg-bridge'
+      name: '@pired/dsh-tg-bridge'

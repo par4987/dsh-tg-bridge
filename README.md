@@ -40,15 +40,15 @@ La primera vez pnpm rechaza el build del paquete git con un aviso que incluye la
 
 ```yaml
 allowBuilds:
-  "@par4987/dsh-tg-bridge@https://codeload.github.com/par4987/dsh-tg-bridge/tar.gz/<sha>": true
+  "@pired/dsh-tg-bridge@https://codeload.github.com/par4987/dsh-tg-bridge/tar.gz/<sha>": true
 ```
 
 y repetí el `add`. Ese permiso ejecuta el `prepare` del paquete (tsdown) — solo permitilo si confiás en el código, y pineá el commit para que un push posterior no cambie lo que corre.
 
-Desde npm (sin permiso de build; actualizaciones con `dsh plugin --profile web update @par4987/dsh-tg-bridge`):
+Desde npm (sin permiso de build; actualizaciones con `dsh plugin --profile web update @pired/dsh-tg-bridge`):
 
 ```sh
-dsh plugin --profile web add @par4987/dsh-tg-bridge
+dsh plugin --profile web add @pired/dsh-tg-bridge
 ```
 
 Alternativa sin permiso de build: clonar, `pnpm install && pnpm run build`, y `dsh plugin --profile web add ./dsh-tg-bridge` (o el tarball de `pnpm pack`).
@@ -56,7 +56,7 @@ Alternativa sin permiso de build: clonar, `pnpm install && pnpm run build`, y `d
 Verificá la capa y arrancá:
 
 ```sh
-dsh --profile web --dump-config   # muestra la capa "# == @par4987/dsh-tg-bridge"
+dsh --profile web --dump-config   # muestra la capa "# == @pired/dsh-tg-bridge"
 dsh --profile web
 ```
 

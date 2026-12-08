@@ -42,15 +42,15 @@ The first time, pnpm refuses the git package's build with a notice that includes
 
 ```yaml
 allowBuilds:
-  "@par4987/dsh-tg-bridge@https://codeload.github.com/par4987/dsh-tg-bridge/tar.gz/<sha>": true
+  "@pired/dsh-tg-bridge@https://codeload.github.com/par4987/dsh-tg-bridge/tar.gz/<sha>": true
 ```
 
 and repeat the `add`. That allowance runs the package's `prepare` (tsdown) — only allow it for code you trust, and pin the commit so a later push cannot silently change what runs.
 
-From npm (no build permission; update with `dsh plugin --profile web update @par4987/dsh-tg-bridge`):
+From npm (no build permission; update with `dsh plugin --profile web update @pired/dsh-tg-bridge`):
 
 ```sh
-dsh plugin --profile web add @par4987/dsh-tg-bridge
+dsh plugin --profile web add @pired/dsh-tg-bridge
 ```
 
 Build-permission-free alternative: clone, `pnpm install && pnpm run build`, then `dsh plugin --profile web add ./dsh-tg-bridge` (or the tarball from `pnpm pack`).
@@ -58,7 +58,7 @@ Build-permission-free alternative: clone, `pnpm install && pnpm run build`, then
 Verify the layer and boot:
 
 ```sh
-dsh --profile web --dump-config   # shows the "# == @par4987/dsh-tg-bridge" layer
+dsh --profile web --dump-config   # shows the "# == @pired/dsh-tg-bridge" layer
 dsh --profile web
 ```
 
